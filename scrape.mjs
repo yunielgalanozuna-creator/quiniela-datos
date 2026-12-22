@@ -168,6 +168,48 @@ async function ldom(page) {
   if (leidos < 5) throw new Error('muy pocos resultados leídos');
 }
 
+// Respaldo: portada de enloteria.com (cubre las quinielas cuando la fuente principal no responde)
+function leerPortada(texto) {
+  const t = texto.replace(/\s+/g, ' ');
+  const J = [
+    ['Nacional Gana Más', 'nacional', 'Gana Más', '14:30'], ['Nacional Noche', 'nacional', 'Nacional Noche', '21:00'],
+    ['Leidsa', 'leidsa', 'Quiniela Leidsa', '20:55'], ['Real', 'real', 'Quiniela Real Día', '13:00'], ['Real Noche', 'real', 'Quiniela Real Noche', '19:00'],
+    ['Loteka Tarde', 'loteka', 'Quiniela Loteka Día', '13:30'], ['Loteka', 'loteka', 'Quiniela Loteka Noche', '20:05'],
+    ['La Primera', 'other', 'La Primera Día', '13:00'], ['La Primera Noche', 'other', 'La Primera Noche', '20:00'],
+    ['La Suerte', 'other', 'La Suerte Día', '12:30'], ['La Suerte 6PM', 'other', 'La Suerte Noche', '18:00'],
+    ['LoteDom', 'other', 'LoteDom Día', '13:55'], ['LoteDom Noche', 'other', 'LoteDom Noche', '19:55'],
+    ['New York Tarde', 'ny', 'New York Tarde', '14:30'], ['New York Noche', 'ny', 'New York Noche', '22:30'],
+    ['New Jersey Tarde', 'nj', 'New Jersey Día', '12:59'], ['New Jersey Noche', 'nj', 'New Jersey Noche', '22:57'],
+    ['Anguilla 10AM', 'anguila', 'Anguila 10:00 AM', '10:00'], ['Anguilla 1PM', 'anguila', 'Anguila 1:00 PM', '13:00'],
+    ['Anguilla 6PM', 'anguila', 'Anguila 6:00 PM', '18:00'], ['Anguilla 9PM', 'anguila', 'Anguila 9:00 PM', '21:00'],
+    ['King Lottery Día', 'king', 'King Lottery Día', '12:30'], ['King Lottery Noche', 'king', 'King Lottery Noche', '19:30'],
+    ['Haiti Bolet 9:30 AM', 'haiti', 'Haiti Bolet 9:30 AM', '09:30'], ['Haiti Bolet 7:30 PM', 'haiti', 'Haiti Bolet 7:30 PM', '19:30'],
+  ];
+  const M = 'ene feb mar abr may jun jul ago sep oct nov dic'.split(' ');
+  let leidos = 0;
+  for (const [pn, co, n, hora] of J) {
+    const re = new RegExp('(?<=(?:\\d|ANUNCIOS|\\)) )' + pn + ' (\\d{1,2}) (' + M.join('|') + ') (\\d{1,2}):\\d{2} ?([AP]M) (\\d{2}) (\\d{2}) (\\d{2})(?!\\d)', 'g');
+    for (const m of t.matchAll(re)) {
+      const mes = M.indexOf(m[2]) + 1;
+      let y = nowRD.getFullYear();
+      if (mes > nowRD.getMonth() + 1) y -= 1;
+      // publicado de madrugada = sorteo del día anterior
+      const f = new Date(Date.UTC(y, mes - 1, Number(m[1])));
+      if (m[4] === 'AM' && Number(m[3]) % 12 < 3) f.setUTCDate(f.getUTCDate() - 1);
+      addOnce(co, n, f.toISOString().slice(0, 10), hora, [m[5], m[6], m[7]].map(Number));
+      leidos++;
+    }
+  }
+  console.log('portada leyó', leidos);
+  return leidos;
+}
+
+async function portada(page) {
+  await page.goto('https://enloteria.com/', { waitUntil: 'domcontentloaded', timeout: 60000 });
+  await page.waitForTimeout(8000);
+  if (leerPortada(await page.evaluate(() => document.body.innerText)) < 5) throw new Error('muy pocos resultados en la portada');
+}
+
 async function nacional(page) {
   await page.goto('https://www.loterianacional.gob.do/', { waitUntil: 'networkidle', timeout: 60000 });
   console.log('nacional página:', await page.title(), '|', (await page.evaluate(() => document.body.innerText)).replace(/\s+/g, ' ').slice(0, 200));
@@ -317,7 +359,7 @@ async function usa() {
 const browser = await chromium.launch();
 const ctx = await browser.newContext({ locale: 'es-DO', timezoneId: TZ });
 const page = await ctx.newPage();
-for (const [nombre, f] of [['ldom', () => ldom(page)], ['loteka', () => loteka(page)], ['ny', () => ny()], ['usa', () => usa()], ['florida', () => florida(page)], ['georgia', () => georgia(page)], ['enl', () => enl(page)], ['qdh', () => qdh(page)]]) {
+for (const [nombre, f] of [['ldom', () => ldom(page)], ['portada', () => portada(page)], ['loteka', () => loteka(page)], ['ny', () => ny()], ['usa', () => usa()], ['florida', () => florida(page)], ['georgia', () => georgia(page)], ['enl', () => enl(page)], ['qdh', () => qdh(page)]]) {
   try { await f(); } catch (e) { console.log('FALLÓ', nombre, String(e).slice(0, 200)); }
 }
 await browser.close();
